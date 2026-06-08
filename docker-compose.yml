@@ -1,0 +1,52 @@
+# Shared base for every mtr probe. Each target below only has to declare its
+# own MTR_TARGET and matching labels.
+x-mtr-base: &mtr-base
+  image: ${IMAGE_NAME:-slimbean/mtr-loki}:${VERSION:-latest}
+  restart: unless-stopped
+
+services:
+  # One container per target host. Copy a block and change the name + target to
+  # add more; Alloy discovers them automatically via the `logging=alloy` label.
+  mtr-google:
+    <<: *mtr-base
+    container_name: mtr-google
+    environment:
+      MTR_TARGET: 8.8.8.8
+    # Labels are picked up by Alloy to enrich the log stream sent to Loki.
+    labels:
+      logging: "alloy"
+      logging_job: "${JOB_LABEL:-mtr}"
+      logging_target: "8.8.8.8"
+
+  mtr-cloudflare:
+    <<: *mtr-base
+    container_name: mtr-cloudflare
+    environment:
+      MTR_TARGET: 1.1.1.1
+    labels:
+      logging: "alloy"
+      logging_job: "${JOB_LABEL:-mtr}"
+      logging_target: "1.1.1.1"
+
+  # Grafana Alloy replaces the deprecated Promtail. It discovers the
+  # mtr-loki container, tails its Docker logs, and forwards them to Loki.
+  alloy:
+    image: grafana/alloy:latest
+    container_name: mtr-alloy
+    restart: unless-stopped
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+    environment:
+      LOKI_URL: ${MTR_LOKI_URL:-http://loki:3100/loki/api/v1/push}
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - mtr-google
+      - mtr-cloudflare
+
+volumes:
+  alloy-data:

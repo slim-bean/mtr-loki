@@ -1,0 +1,55 @@
+// Grafana Alloy configuration: discover Docker containers, tail the logs
+// from any container labelled `logging=alloy`, and push them to Loki.
+
+// Discover all containers via the Docker socket.
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+}
+
+// Keep only containers opted-in with the `logging=alloy` label, and turn
+// the container's Docker labels into Loki labels.
+discovery.relabel "mtr" {
+	targets = discovery.docker.containers.targets
+
+	// Only scrape containers that opt in.
+	rule {
+		source_labels = ["__meta_docker_container_label_logging"]
+		regex         = "alloy"
+		action        = "keep"
+	}
+
+	// job label, defaulting via the container label.
+	rule {
+		source_labels = ["__meta_docker_container_label_logging_job"]
+		target_label  = "job"
+	}
+
+	// Friendly container name (strip the leading slash).
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+
+	// mtr target host, so streams are separable per destination.
+	rule {
+		source_labels = ["__meta_docker_container_label_logging_target"]
+		target_label  = "target"
+	}
+}
+
+// Tail the discovered containers' logs.
+loki.source.docker "mtr" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.relabel.mtr.output
+	labels        = {platform = "docker"}
+	relabel_rules = discovery.relabel.mtr.rules
+	forward_to    = [loki.write.default.receiver]
+}
+
+// Ship everything to Loki.
+loki.write "default" {
+	endpoint {
+		url = sys.env("LOKI_URL")
+	}
+}
