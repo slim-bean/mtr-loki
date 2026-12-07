@@ -9,8 +9,12 @@ the included Docker Compose stack to ship those reports to [Loki](https://grafan
 `start.sh` loops forever, running:
 
 ```sh
-mtr ${MTR_TARGET} --no-dns --gracetime 1 --report --csv -c 10
+mtr --no-dns --gracetime 1 --report --csv -c 10 -- "$MTR_TARGET"
 ```
+
+If `mtr` exits with an error (for example, when the target name doesn't
+resolve), the probe waits 30 seconds before retrying. Successful reports
+continue at the usual cadence.
 
 Each line of stdout is one hop of an MTR report, e.g.:
 

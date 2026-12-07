@@ -1,6 +1,11 @@
 #!/bin/sh
-: ${MTR_TARGET:=8.8.8.8}
+: "${MTR_TARGET:=8.8.8.8}"
 
 while true; do
-	mtr ${MTR_TARGET} --no-dns --gracetime 1 --report --csv -c 10 | grep -v "Mtr_Version,"
+	# Check mtr's exit status directly: grep's status cannot tell us if mtr failed.
+	if report=$(mtr --no-dns --gracetime 1 --report --csv -c 10 -- "$MTR_TARGET"); then
+		printf '%s\n' "$report" | grep -v -e 'Mtr_Version,' -e '^$'
+	else
+		sleep 30
+	fi
 done
